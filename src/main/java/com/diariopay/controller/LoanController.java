@@ -257,7 +257,14 @@ public class LoanController {
             int cobrosPorMes = "biweekly".equals(freq) ? 2 : "weekly".equals(freq) ? 4 : 1;
             int totalInstallmentsMetodo    = numMonths * cobrosPorMes;
             double installmentAmountMetodo = cuotaMensual / cobrosPorMes;
-            Integer weeklyIntervalDaysMetodo = cobrosPorMes == 4 ? 7 : cobrosPorMes == 2 ? 15 : null;
+            Integer weeklyIntervalDaysMetodo;
+            if (cobrosPorMes == 4) {
+                weeklyIntervalDaysMetodo = 7;
+            } else if (cobrosPorMes == 2) {
+                weeklyIntervalDaysMetodo = 15;
+            } else {
+                weeklyIntervalDaysMetodo = null;
+            }
 
             loan.setTotalInstallments(totalInstallmentsMetodo);
             loan.setInstallmentAmount(installmentAmountMetodo);
@@ -609,7 +616,14 @@ public class LoanController {
             int cobrosPorMes = "biweekly".equals(freq) ? 2 : "weekly".equals(freq) ? 4 : 1;
             int totalInstallmentsMetodo    = numMonths * cobrosPorMes;
             double installmentAmountMetodo = cuotaMensual / cobrosPorMes;
-            Integer weeklyIntervalDaysMetodo = cobrosPorMes == 4 ? 7 : cobrosPorMes == 2 ? 15 : null;
+            Integer weeklyIntervalDaysMetodo;
+            if (cobrosPorMes == 4) {
+                weeklyIntervalDaysMetodo = 7;
+            } else if (cobrosPorMes == 2) {
+                weeklyIntervalDaysMetodo = 15;
+            } else {
+                weeklyIntervalDaysMetodo = null;
+            }
 
             loan.setAmount(nuevoMonto);
             loan.setInterest(nuevoPorcentaje);
