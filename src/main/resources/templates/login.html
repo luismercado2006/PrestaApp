@@ -6,6 +6,7 @@
     <title>PrestaApp – Ingresar</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/navidad.css">
     <style>
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         body{
@@ -13,7 +14,7 @@
           min-height:100vh;
           display:flex;align-items:center;justify-content:center;
           padding:0;
-          background:linear-gradient(160deg,#3a7d4e 0%,#2a6040 40%,#1e4f32 100%);
+          background:linear-gradient(180deg,#e6f5f3 0%,#f1faf9 55%,#e9f6f4 100%);
         }
         .card{
           border-radius:30px;
@@ -39,7 +40,7 @@
         .logo h1{font-size:23px;font-weight:800;color:#1a2e1e;letter-spacing:-0.3px}
         .logo p{font-size:13.5px;color:#8a9e8c;margin-top:3px;font-weight:400}
         .tabs{
-          display:flex;background:rgba(220,220,210,0.7);
+          display:flex;background:rgba(226,226,214,0.85);
           border-radius:14px;padding:4px;margin-bottom:24px;
           backdrop-filter:blur(4px);
         }
@@ -56,7 +57,7 @@
         label{display:block;font-size:13px;font-weight:600;color:#3a4a3c;margin-bottom:6px}
         input{
           width:100%;padding:15px 16px;
-          border:1.5px solid #e2e8e3;
+          border:1.5px solid #eceee9;
           border-radius:14px;
           font-family:inherit;font-size:15px;color:#1a2e1e;
           background:#ffffff;outline:none;
@@ -78,12 +79,17 @@
         .msg-box.show{display:block}
         .msg-box.error{background:#fef2f2;border:1px solid #fecaca;color:#dc2626}
         .msg-box.success{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d}
+        .success,.error{margin-top:8px;font-size:15px;font-weight:500;color:#1f2e22}
+        .error{color:#dc2626}
         .demo-hint{text-align:center;margin-top:16px;font-size:12.5px;color:#a0b0a2}
         .demo-hint span{color:#2d6a3f;font-weight:700;cursor:pointer}
     </style>
 </head>
-<body>
+<body class="xmas-login">
 <div class="card">
+    <div class="snow-cap left" aria-hidden="true"></div>
+    <div class="snow-cap right" aria-hidden="true"></div>
+    <div class="holly" aria-hidden="true"></div>
     <div class="inner">
         <div class="logo">
             <div class="logo-icon">
@@ -219,5 +225,6 @@
     }
 });
 </script>
+<script src="/js/navidad.js"></script>
 </body>
 </html>
