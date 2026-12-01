@@ -51,6 +51,21 @@
         .btn-quitar-pro{background:var(--gray-100);color:var(--gray-600)}
         .empty{text-align:center;color:var(--gray-400);padding:40px 0;font-size:14px}
         .override-tag{font-size:10.5px;color:var(--gray-400);margin-top:6px}
+
+        .section-title{font-size:14px;font-weight:800;color:var(--gray-800);margin:22px 0 10px;display:flex;align-items:center;gap:6px}
+        .notif-card{background:var(--white);border:1px solid var(--gray-100);border-radius:16px;padding:16px;margin-bottom:16px}
+        .notif-card input,.notif-card textarea{width:100%;padding:11px 12px;border:1.5px solid var(--gray-200);
+          border-radius:10px;font-family:inherit;font-size:13.5px;outline:none;margin-bottom:10px;resize:vertical}
+        .notif-card input:focus,.notif-card textarea:focus{border-color:var(--blue)}
+        .btn-send{width:100%;padding:11px;border:none;border-radius:10px;background:var(--blue);color:#fff;
+          font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+        .btn-send:disabled{opacity:.6;cursor:default}
+        .sent-item{background:var(--white);border:1px solid var(--gray-100);border-radius:14px;padding:13px 15px;margin-bottom:10px}
+        .sent-item .si-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+        .sent-item .si-title{font-size:13.5px;font-weight:700;color:var(--gray-800)}
+        .sent-item .si-msg{font-size:12.5px;color:var(--gray-600);margin-top:4px;white-space:pre-wrap}
+        .sent-item .si-meta{font-size:11px;color:var(--gray-400);margin-top:8px}
+        .si-del{background:none;border:none;color:var(--red);font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0}
     </style>
 </head>
 <body>
@@ -67,6 +82,17 @@
         <div class="card"><div class="lbl">Bloqueados</div><div class="val red" id="sum-locked">–</div></div>
     </div>
 
+    <div class="section-title">📣 Notificar a todas las cuentas</div>
+    <div class="notif-card">
+        <input type="text" id="notif-titulo" placeholder="Título (ej: Nueva actualización disponible)" maxlength="100">
+        <textarea id="notif-mensaje" placeholder="Mensaje para todos los usuarios..." rows="3" maxlength="500"></textarea>
+        <button class="btn-send" id="notif-send-btn" onclick="enviarNotificacion()">Enviar a todas las cuentas</button>
+    </div>
+
+    <div class="section-title">🕑 Notificaciones enviadas</div>
+    <div id="notif-history"><div class="empty">Cargando historial...</div></div>
+
+    <div class="section-title">👥 Usuarios</div>
     <input type="text" class="search" id="search-input" placeholder="Buscar por nombre o usuario..." oninput="renderUsers()">
 
     <div id="users-list"><div class="empty">Cargando usuarios...</div></div>
@@ -169,7 +195,80 @@
         }
     }
 
+    // ── Notificaciones de difusión (campanita de todas las cuentas) ────────
+    const fmtDateTime = s => s ? new Date(s).toLocaleString('es-CO', {day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit'}) : '–';
+
+    async function loadNotifHistory() {
+        const el = document.getElementById('notif-history');
+        try {
+            const list = await (await fetch('/api/admin/notifications')).json();
+            if (!list.length) {
+                el.innerHTML = '<div class="empty">Aún no has enviado notificaciones</div>';
+                return;
+            }
+            el.innerHTML = list.map(n => `
+                <div class="sent-item">
+                    <div class="si-top">
+                        <div>
+                            <div class="si-title">${n.titulo}</div>
+                            <div class="si-msg">${n.mensaje}</div>
+                        </div>
+                        <button class="si-del" onclick="eliminarNotificacion('${n.id}')">Eliminar</button>
+                    </div>
+                    <div class="si-meta">${fmtDateTime(n.fecha)} · vista por ${n.leidas}/${n.totalCuentas} cuentas</div>
+                </div>
+            `).join('');
+        } catch (e) {
+            el.innerHTML = '<div class="empty">Error cargando historial</div>';
+        }
+    }
+
+    async function enviarNotificacion() {
+        const tituloEl = document.getElementById('notif-titulo');
+        const mensajeEl = document.getElementById('notif-mensaje');
+        const btn = document.getElementById('notif-send-btn');
+        const titulo = tituloEl.value.trim();
+        const mensaje = mensajeEl.value.trim();
+
+        if (!titulo || !mensaje) {
+            alert('Escribe un título y un mensaje antes de enviar');
+            return;
+        }
+        if (!confirm('¿Enviar esta notificación a TODAS las cuentas?')) return;
+
+        btn.disabled = true;
+        btn.textContent = 'Enviando...';
+        try {
+            const res = await fetch('/api/admin/notifications', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ titulo, mensaje })
+            });
+            if (!res.ok) { alert('No se pudo enviar la notificación'); return; }
+            tituloEl.value = '';
+            mensajeEl.value = '';
+            await loadNotifHistory();
+        } catch (e) {
+            alert('Error de conexión');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Enviar a todas las cuentas';
+        }
+    }
+
+    async function eliminarNotificacion(id) {
+        if (!confirm('¿Eliminar esta notificación del historial?')) return;
+        try {
+            const res = await fetch('/api/admin/notifications/' + id, {method:'DELETE', headers: csrfHeaders()});
+            if (!res.ok) { alert('No se pudo eliminar'); return; }
+            await loadNotifHistory();
+        } catch (e) {
+            alert('Error de conexión');
+        }
+    }
+
     loadUsers();
+    loadNotifHistory();
 </script>
 </body>
 </html>

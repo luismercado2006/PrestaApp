@@ -181,6 +181,17 @@
         .proof-zoom-overlay.open{display:flex}
         .proof-zoom-overlay img{max-width:100%;max-height:100%;border-radius:10px}
 
+        .sysnotif-box{background:var(--white);border-radius:16px;padding:22px;max-width:340px;
+          width:100%;max-height:80vh;overflow-y:auto}
+        body.dark-mode .sysnotif-box{background:#161616}
+        .sysnotif-box .t{font-size:16px;font-weight:800;color:var(--gray-800);margin-bottom:8px}
+        body.dark-mode .sysnotif-box .t{color:#fff}
+        .sysnotif-box .m{font-size:13.5px;color:var(--gray-600);line-height:1.5;white-space:pre-wrap}
+        body.dark-mode .sysnotif-box .m{color:#c9c9c9}
+        .sysnotif-box button{margin-top:18px;width:100%;padding:10px;border:none;border-radius:10px;
+          background:var(--gray-100);color:var(--gray-700);font-family:inherit;font-weight:700;font-size:13px;cursor:pointer}
+        body.dark-mode .sysnotif-box button{background:#242424;color:#e5e5e5}
+
 
         .drawer-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;opacity:0;pointer-events:none;transition:opacity .25s}
         .drawer-overlay.open{opacity:1;pointer-events:auto}
@@ -476,6 +487,14 @@
 
 <div class="proof-zoom-overlay" id="proof-zoom-overlay" onclick="this.classList.remove('open')">
     <img id="proof-zoom-img" src="" alt="Comprobante">
+</div>
+
+<div class="proof-zoom-overlay" id="sysnotif-overlay" onclick="if(event.target===this) this.classList.remove('open')">
+    <div class="sysnotif-box">
+        <div class="t" id="sysnotif-titulo"></div>
+        <div class="m" id="sysnotif-mensaje"></div>
+        <button onclick="document.getElementById('sysnotif-overlay').classList.remove('open')">Cerrar</button>
+    </div>
 </div>
 
 
@@ -1399,7 +1418,19 @@ async function loadNotifList() {
             list.innerHTML = '<div class="notif-empty">Sin notificaciones</div>';
             return;
         }
-        list.innerHTML = d.items.map(n => `
+        list.innerHTML = d.items.map(n => {
+            if (n.tipo === 'sistema') {
+                return `
+                <div class="notif-item ${n.leido ? '' : 'unread'}" onclick="abrirNotificacion('${n.id}')">
+                    <div class="notif-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px">📣</div>
+                    <div class="notif-body">
+                        <div class="notif-title">${n.titulo}</div>
+                        <div class="notif-sub">${(n.mensaje || '').slice(0, 60)}${(n.mensaje || '').length > 60 ? '…' : ''}</div>
+                        <div class="notif-time">${timeAgo(n.fecha)}</div>
+                    </div>
+                </div>`;
+            }
+            return `
             <div class="notif-item ${n.leido ? '' : 'unread'}" onclick="abrirNotificacion('${n.id}')">
                 ${n.imageBase64 ? `<img class="notif-thumb" src="${n.imageBase64}">` : '<div class="notif-thumb"></div>'}
                 <div class="notif-body">
@@ -1407,8 +1438,8 @@ async function loadNotifList() {
                     <div class="notif-sub">${n.amount ? fmt(n.amount) : ''} ${n.note ? '· ' + n.note : ''}</div>
                     <div class="notif-time">${timeAgo(n.fecha)}</div>
                 </div>
-            </div>
-        `).join('');
+            </div>`;
+        }).join('');
     } catch (e) {
         console.error('Error cargando notificaciones:', e);
         list.innerHTML = '<div class="notif-empty">No se pudieron cargar</div>';
@@ -1438,11 +1469,21 @@ async function abrirNotificacion(id) {
     await loadNotifList();
     refreshNotifBadge();
 
-    // Mostrar la foto del comprobante en grande
     const r = await fetch('/api/notifications');
     const d = await r.json();
     const item = (d.items || []).find(n => n.id === id);
-    if (item && item.imageBase64) {
+    if (!item) return;
+
+    if (item.tipo === 'sistema') {
+        // Aviso del admin: mostrar título + mensaje completo
+        document.getElementById('sysnotif-titulo').textContent = item.titulo || 'Aviso';
+        document.getElementById('sysnotif-mensaje').textContent = item.mensaje || '';
+        document.getElementById('sysnotif-overlay').classList.add('open');
+        return;
+    }
+
+    // Comprobante de pago: mostrar la foto en grande
+    if (item.imageBase64) {
         document.getElementById('proof-zoom-img').src = item.imageBase64;
         document.getElementById('proof-zoom-overlay').classList.add('open');
     }

@@ -1,9 +1,12 @@
 package com.diariopay.controller;
 
+import com.diariopay.model.SystemNotification;
 import com.diariopay.model.User;
+import com.diariopay.repository.SystemNotificationRepository;
 import com.diariopay.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,6 +26,9 @@ public class AdminController {
 
     @Autowired
     private UserRepository userRepo;
+
+    @Autowired
+    private SystemNotificationRepository systemNotifRepo;
 
     // ── Página HTML del panel ──────────────────────────────────────────────
     @GetMapping("/admin")
@@ -153,5 +159,55 @@ public class AdminController {
         u.setPlan(plan);
         userRepo.save(u);
         return ResponseEntity.ok(Map.of("ok", true, "plan", plan));
+    }
+
+    // ── NOTIFICACIONES DE DIFUSIÓN (broadcast a todas las cuentas) ─────────
+    // Se envían desde /admin y llegan a la campanita de TODOS los usuarios
+    // (se combinan con las notificaciones de comprobantes en /api/notifications).
+
+    /** POST /api/admin/notifications -> crea y envía una notificación a todas las cuentas */
+    @PostMapping("/api/admin/notifications")
+    @ResponseBody
+    public ResponseEntity<?> enviarNotificacion(@RequestBody Map<String, String> body, Authentication authentication) {
+        String titulo = body.get("titulo") != null ? body.get("titulo").trim() : "";
+        String mensaje = body.get("mensaje") != null ? body.get("mensaje").trim() : "";
+        if (titulo.isEmpty() || mensaje.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Título y mensaje son obligatorios"));
+        }
+
+        SystemNotification n = new SystemNotification();
+        n.setTitulo(titulo);
+        n.setMensaje(mensaje);
+        n.setCreadoPor(authentication != null ? authentication.getName() : "admin");
+        systemNotifRepo.save(n);
+
+        return ResponseEntity.ok(Map.of("ok", true, "id", n.getId()));
+    }
+
+    /** GET /api/admin/notifications -> historial de notificaciones enviadas (para el panel admin) */
+    @GetMapping("/api/admin/notifications")
+    @ResponseBody
+    public List<Map<String, Object>> listarNotificacionesEnviadas() {
+        long totalCuentas = userRepo.count();
+        return systemNotifRepo.findAllByOrderByFechaDesc().stream().map(n -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", n.getId());
+            m.put("titulo", n.getTitulo());
+            m.put("mensaje", n.getMensaje());
+            m.put("creadoPor", n.getCreadoPor());
+            m.put("fecha", n.getFecha());
+            m.put("leidas", n.getLeidoPor() == null ? 0 : n.getLeidoPor().size());
+            m.put("totalCuentas", totalCuentas);
+            return m;
+        }).toList();
+    }
+
+    /** DELETE /api/admin/notifications/{id} -> elimina una notificación de difusión ya enviada */
+    @DeleteMapping("/api/admin/notifications/{id}")
+    @ResponseBody
+    public ResponseEntity<?> eliminarNotificacion(@PathVariable String id) {
+        if (!systemNotifRepo.existsById(id)) return ResponseEntity.status(404).body("No encontrada");
+        systemNotifRepo.deleteById(id);
+        return ResponseEntity.ok(Map.of("ok", true));
     }
 }

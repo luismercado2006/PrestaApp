@@ -311,25 +311,34 @@ class StatsController {
     }
 }
 
-// ─── Notificaciones (comprobantes de pago) ────────────────────────────────────
+// ─── Notificaciones (comprobantes de pago + avisos del admin) ─────────────────
 @RestController
 @RequestMapping("/api/notifications")
 class NotificationController {
 
     @Autowired private com.diariopay.repository.PaymentProofRepository proofRepo;
+    @Autowired private com.diariopay.repository.SystemNotificationRepository systemNotifRepo;
 
-    /** GET /api/notifications -> últimos comprobantes subidos por los prestatarios */
+    // Los ids que salen hacia el front van prefijados para saber, al marcar
+    // como leído, si hay que tocar la colección de comprobantes o la de
+    // notificaciones de difusión del admin.
+    private static final String PREFIJO_SISTEMA = "sys_";
+
+    /** GET /api/notifications -> comprobantes subidos por los prestatarios + avisos del admin, mezclados por fecha */
     @GetMapping
     public ResponseEntity<?> listar(HttpSession session) {
         String uid = (String) session.getAttribute("userId");
         if (uid == null) return ResponseEntity.status(401).body("Unauthorized");
 
         List<com.diariopay.model.PaymentProof> proofs = proofRepo.findByUserIdOrderByFechaDesc(uid);
-        long noLeidas = proofs.stream().filter(p -> !p.isLeido()).count();
+        List<com.diariopay.model.SystemNotification> avisos = systemNotifRepo.findAllByOrderByFechaDesc();
 
-        List<Map<String, Object>> items = proofs.stream().map(p -> {
+        List<Map<String, Object>> items = new ArrayList<>();
+
+        for (com.diariopay.model.PaymentProof p : proofs) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", p.getId());
+            m.put("tipo", "proof");
             m.put("loanId", p.getLoanId());
             m.put("borrower", p.getBorrower());
             m.put("phone", p.getPhone());
@@ -339,9 +348,29 @@ class NotificationController {
             m.put("estado", p.getEstado());
             m.put("leido", p.isLeido());
             m.put("fecha", p.getFecha());
-            return m;
-        }).toList();
+            items.add(m);
+        }
 
+        for (com.diariopay.model.SystemNotification n : avisos) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", PREFIJO_SISTEMA + n.getId());
+            m.put("tipo", "sistema");
+            m.put("titulo", n.getTitulo());
+            m.put("mensaje", n.getMensaje());
+            m.put("leido", n.isLeidoPor(uid));
+            m.put("fecha", n.getFecha());
+            items.add(m);
+        }
+
+        // Mezclamos por fecha, lo más reciente primero
+        items.sort((a, b) -> {
+            LocalDateTime fa = (LocalDateTime) a.get("fecha");
+            LocalDateTime fb = (LocalDateTime) b.get("fecha");
+            if (fa == null || fb == null) return 0;
+            return fb.compareTo(fa);
+        });
+
+        long noLeidas = items.stream().filter(m -> !(boolean) m.get("leido")).count();
         return ResponseEntity.ok(Map.of("noLeidas", noLeidas, "items", items));
     }
 
@@ -350,15 +379,30 @@ class NotificationController {
     public ResponseEntity<?> contar(HttpSession session) {
         String uid = (String) session.getAttribute("userId");
         if (uid == null) return ResponseEntity.status(401).body("Unauthorized");
-        long noLeidas = proofRepo.countByUserIdAndLeidoFalse(uid);
-        return ResponseEntity.ok(Map.of("noLeidas", noLeidas));
+
+        long noLeidasProofs = proofRepo.countByUserIdAndLeidoFalse(uid);
+        long noLeidasAvisos = systemNotifRepo.findAllByOrderByFechaDesc().stream()
+                .filter(n -> !n.isLeidoPor(uid))
+                .count();
+
+        return ResponseEntity.ok(Map.of("noLeidas", noLeidasProofs + noLeidasAvisos));
     }
 
-    /** PUT /api/notifications/{id}/leido -> marca una notificación como vista */
+    /** PUT /api/notifications/{id}/leido -> marca una notificación (comprobante o aviso) como vista */
     @PutMapping("/{id}/leido")
     public ResponseEntity<?> marcarLeido(@PathVariable String id, HttpSession session) {
         String uid = (String) session.getAttribute("userId");
         if (uid == null) return ResponseEntity.status(401).body("Unauthorized");
+
+        if (id.startsWith(PREFIJO_SISTEMA)) {
+            String realId = id.substring(PREFIJO_SISTEMA.length());
+            Optional<com.diariopay.model.SystemNotification> opt = systemNotifRepo.findById(realId);
+            if (opt.isEmpty()) return ResponseEntity.status(404).body("No encontrado");
+            com.diariopay.model.SystemNotification n = opt.get();
+            n.getLeidoPor().add(uid);
+            systemNotifRepo.save(n);
+            return ResponseEntity.ok(Map.of("ok", true));
+        }
 
         Optional<com.diariopay.model.PaymentProof> opt = proofRepo.findById(id);
         if (opt.isEmpty() || !opt.get().getUserId().equals(uid))
@@ -370,7 +414,7 @@ class NotificationController {
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
-    /** PUT /api/notifications/leer-todas -> marca todas como vistas */
+    /** PUT /api/notifications/leer-todas -> marca todas como vistas (comprobantes + avisos) */
     @PutMapping("/leer-todas")
     public ResponseEntity<?> marcarTodasLeidas(HttpSession session) {
         String uid = (String) session.getAttribute("userId");
@@ -379,6 +423,13 @@ class NotificationController {
         List<com.diariopay.model.PaymentProof> pendientes = proofRepo.findByUserIdAndLeidoFalseOrderByFechaDesc(uid);
         pendientes.forEach(p -> p.setLeido(true));
         proofRepo.saveAll(pendientes);
+
+        List<com.diariopay.model.SystemNotification> avisos = systemNotifRepo.findAllByOrderByFechaDesc().stream()
+                .filter(n -> !n.isLeidoPor(uid))
+                .toList();
+        avisos.forEach(n -> n.getLeidoPor().add(uid));
+        systemNotifRepo.saveAll(avisos);
+
         return ResponseEntity.ok(Map.of("ok", true));
     }
 }
