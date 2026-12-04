@@ -86,6 +86,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/login", "/register", "/mi-prestamo", "/public/**",
                                 "/api/auth/**",            // CAMBIO: login móvil
+                                "/health",                 // CAMBIO: endpoint público para el monitor
                                 "/css/**", "/js/**", "/images/**"
                         ).permitAll()
                         .requestMatchers("/admin/**", "/api/admin/**").hasRole("ADMIN")
