@@ -44,7 +44,17 @@ class PaymentController {
         // (con la hora actual, para no perder el orden cronológico dentro del
         // mismo día); si no la envía, o llega inválida, usamos el momento actual.
         p.setDate(resolvePaymentDate(body.get("date")));
-        paymentRepo.save(p);
+
+        // Préstamo "metodo": la cuota se cuenta por registros de tipo "capital"
+        // (la web registra interés + capital por separado). Si el cliente móvil
+        // manda la cuota completa como "normal", la dividimos aquí para que la
+        // barra de progreso, las cuotas pagadas y la próxima fecha avancen.
+        if (esCuotaMetodoSinDividir(loan, p)) {
+            List<Payment> previos = paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId());
+            for (Payment parte : dividirCuotaMetodo(loan, p, previos)) paymentRepo.save(parte);
+        } else {
+            paymentRepo.save(p);
+        }
 
         // Recalculamos el estado real del préstamo (active | overdue | paid)
         // en base a las cuotas que ya quedaron pagadas, no solo si ya se
@@ -99,6 +109,89 @@ class PaymentController {
             index++;
         }
         return ResponseEntity.ok(Map.of("ok", true));
+    }
+
+
+    // Reparación única (idempotente): pagos de préstamos "metodo" guardados antes
+    // como una sola cuota "normal" se convierten en interés + capital.
+    @jakarta.annotation.PostConstruct
+    void repararCuotasMetodoExistentes() {
+        try {
+            for (Loan loan : loanRepo.findAll()) {
+                if (!"metodo".equals(loan.getLoanType())) continue;
+                List<Payment> todos = new ArrayList<>(paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId()));
+                todos.sort(Comparator.comparing(Payment::getDate, Comparator.nullsFirst(Comparator.naturalOrder())));
+                List<Payment> aReparar = todos.stream().filter(x -> esCuotaMetodoSinDividir(loan, x)).toList();
+                if (aReparar.isEmpty()) continue;
+                List<Payment> acumulado = new ArrayList<>(todos);
+                acumulado.removeAll(aReparar);
+                for (Payment orig : aReparar) {
+                    List<Payment> partes = dividirCuotaMetodo(loan, orig, acumulado);
+                    paymentRepo.delete(orig);
+                    for (Payment parte : partes) { paymentRepo.save(parte); acumulado.add(parte); }
+                }
+                String nuevo = loanStatusService.calcularEstadoActual(loan, paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId()));
+                if (!nuevo.equals(loan.getStatus())) { loan.setStatus(nuevo); loanRepo.save(loan); }
+            }
+        } catch (Exception e) {
+            System.err.println("Reparación de cuotas método omitida: " + e.getMessage());
+        }
+    }
+
+    // ─── Método: dividir una cuota "normal" en interés + capital ──────────────
+    private boolean esCuotaMetodoSinDividir(Loan loan, Payment p) {
+        return "metodo".equals(loan.getLoanType())
+                && "normal".equals(p.getPaymentType())
+                && p.getAmount() > 0;
+    }
+
+    private List<Payment> dividirCuotaMetodo(Loan loan, Payment original, List<Payment> previos) {
+        int meses = loan.getMonths() > 0 ? loan.getMonths()
+                : (loan.getTotalInstallments() > 0 ? loan.getTotalInstallments() : 1);
+        int cobrosPorMes = "weekly".equals(loan.getFrequency()) ? 4
+                : "biweekly".equals(loan.getFrequency()) ? 2 : 1;
+        double r = loan.getInterest() / 100.0;
+        double P = loan.getAmount();
+
+        long positivos = previos.stream()
+                .filter(x -> "capital".equals(x.getPaymentType()) && x.getAmount() > 0).count();
+        long devoluciones = previos.stream().filter(x -> x.getAmount() < 0).count();
+        int cobrosPagados = (int) Math.max(positivos - devoluciones, 0);
+        int mesesCompletados = cobrosPagados / cobrosPorMes;
+
+        double cuotaMensual = (r == 0) ? P / meses : P * r / (1 - Math.pow(1 + r, -meses));
+        double saldo = P;
+        for (int i = 0; i < mesesCompletados; i++) {
+            saldo = Math.max(saldo - (cuotaMensual - saldo * r), 0);
+        }
+        double intActual = (saldo * r) / cobrosPorMes;
+
+        double monto = original.getAmount();
+        double abonoInt = Math.min(monto, intActual);
+        double abonoCap = Math.max(monto - intActual, 0);
+
+        List<Payment> partes = new ArrayList<>();
+        String nota = original.getNote() == null ? "" : original.getNote();
+        int numCuota = cobrosPagados + 1;
+        if (abonoInt > 0) {
+            partes.add(copiarPago(original, abonoInt, "interest", nota.isEmpty() ? "Intereses cuota " + numCuota : nota));
+        }
+        if (abonoCap > 0) {
+            partes.add(copiarPago(original, abonoCap, "capital", nota.isEmpty() ? "Capital cuota " + numCuota : nota));
+        }
+        if (partes.isEmpty()) partes.add(original);
+        return partes;
+    }
+
+    private Payment copiarPago(Payment o, double monto, String tipo, String nota) {
+        Payment n = new Payment();
+        n.setUserId(o.getUserId());
+        n.setLoanId(o.getLoanId());
+        n.setAmount(monto);
+        n.setPaymentType(tipo);
+        n.setNote(nota);
+        n.setDate(o.getDate());
+        return n;
     }
 
     private double toDouble(Object v) {
