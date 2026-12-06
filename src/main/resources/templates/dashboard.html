@@ -405,26 +405,6 @@
         .btn{flex:1;padding:13px;border-radius:12px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;border:none}
         .btn-cancel{background:var(--gray-100);color:var(--gray-600)}
         .btn-save{background:var(--green);color:var(--white)}
-    
-        /* ─── UBICACIÓN CLIENTE ─── */
-        .ubic-letra{font-size:13px;font-weight:800;color:var(--green);margin:18px 4px 8px;letter-spacing:.5px}
-        .ubic-item{background:var(--white);border:1px solid var(--gray-200,#e5e7eb);border-radius:14px;margin-bottom:8px;overflow:hidden}
-        .ubic-head{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer}
-        .ubic-avatar{width:38px;height:38px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-        .ubic-name{font-weight:700;font-size:14px;color:var(--gray-800)}
-        .ubic-sub{font-size:11.5px;color:var(--gray-400);margin-top:2px}
-        .ubic-dot{margin-left:auto;width:10px;height:10px;border-radius:50%;flex-shrink:0}
-        .ubic-dot.live{background:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.2)}
-        .ubic-dot.old{background:#ea580c}
-        .ubic-body{display:none;padding:0 14px 14px}
-        .ubic-item.open .ubic-body{display:block}
-        .ubic-map{width:100%;height:220px;border:0;border-radius:12px;background:#e5e7eb}
-        .ubic-acts{display:flex;gap:8px;margin-top:10px}
-        .ubic-acts a{flex:1;text-align:center;padding:10px;border-radius:12px;font-size:12.5px;font-weight:700;text-decoration:none;background:var(--green);color:#fff}
-        .ubic-acts a.sec{background:var(--gray-100,#f3f4f6);color:var(--gray-800)}
-        .ubic-meta{font-size:12px;color:var(--gray-600,#4b5563);margin-top:10px;line-height:1.5}
-        body.dark-mode .ubic-item{background:#1a1a1a;border-color:#2a2a2a}
-        body.dark-mode .ubic-acts a.sec{background:#2a2a2a;color:#f0f0f0}
 
         /* ─── TARJETAS DE RESUMEN: ordenadas en celular ─── */
         .stats-grid{align-items:stretch}
@@ -473,9 +453,6 @@
         </div>
         <div class="drawer-item" id="menu-rutas" onclick="navTo('rutas')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6l9-3 9 3M3 18l9 3 9-3"/></svg>Rutas
-        </div>
-        <div class="drawer-item" id="menu-ubicaciones" onclick="navTo('ubicaciones')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Ubicación cliente
         </div>
         <div class="drawer-item" id="menu-gastos" onclick="navTo('gastos')">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="12" rx="2"/><circle cx="12" cy="13" r="2.5"/><path d="M6 7V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></svg>Gastos
@@ -838,17 +815,6 @@
             <select id="ruta-filtro-anio" onchange="cambiarMesRuta()" style="width:90px;padding:10px 12px;border-radius:12px;border:1px solid var(--gray-200,#33353a);background:var(--white);color:var(--gray-800);font-weight:700;font-size:13px"></select>
         </div>
         <div id="ruta-detalle-content"></div>
-    </div>
-</div>
-
-<!-- UBICACIÓN CLIENTE -->
-<div class="page" id="page-ubicaciones">
-    <div class="greeting" style="margin-bottom:16px">
-        <h2>Ubicación cliente</h2>
-        <p>Clientes que compartieron su ubicación</p>
-    </div>
-    <div id="ubic-lista">
-        <div style="padding:16px;color:var(--gray-400);font-size:13px">Cargando…</div>
     </div>
 </div>
 
@@ -1709,7 +1675,6 @@ function startNotifPolling() {
 
     /* ─── NAVEGACIÓN ────────────────────────────────────────── */
     let premiumLocked = false; // se actualiza con checkPremiumGate()
-    let ubicTimer = null;      // refresco automático de la pantalla Ubicación cliente
 
     function navTo(page, from) {
         if (premiumLocked && page !== 'premium') {
@@ -1725,7 +1690,7 @@ function startNotifPolling() {
         document.querySelectorAll('.drawer-item').forEach(d => d.classList.remove('active'));
         const menuEl = document.getElementById('menu-' + page);
         if (menuEl) menuEl.classList.add('active');
-        const titles = { inicio:'PrestaApp', prestamos:'Mis Préstamos', detalle:'Detalle', configuracion:'Configuración', cuenta:'Mi cuenta', rutas:'Rutas', gastos:'Gastos', historial:'Historial cobrado', ubicaciones:'Ubicación cliente', premium:'Premium' };
+        const titles = { inicio:'PrestaApp', prestamos:'Mis Préstamos', detalle:'Detalle', configuracion:'Configuración', cuenta:'Mi cuenta', rutas:'Rutas', gastos:'Gastos', historial:'Historial cobrado', premium:'Premium' };
         document.getElementById('page-title').textContent = titles[page] || 'PrestaApp';
         const backBtn = document.getElementById('back-btn');
         const menuBtn = document.getElementById('menu-toggle');
@@ -1766,14 +1731,6 @@ function startNotifPolling() {
             fab.style.display = 'none';
             loadHistorialCobrado();
         }
-        if (ubicTimer) { clearInterval(ubicTimer); ubicTimer = null; }
-        if (page === 'ubicaciones' && !premiumLocked) {
-            backBtn.classList.add('visible');
-            menuBtn.style.visibility = 'visible';
-            fab.style.display = 'none';
-            loadUbicaciones();
-            ubicTimer = setInterval(() => loadUbicaciones(true), 30000);
-        }
         if (page === 'cuenta' && !premiumLocked) {
             backBtn.classList.add('visible');
             menuBtn.style.visibility = 'visible';
@@ -1783,92 +1740,6 @@ function startNotifPolling() {
         if (page === 'premium') {
             renderPremiumPage();
         }
-    }
-
-
-    /* ─── UBICACIÓN CLIENTE ─────────────────────────────────── */
-    let ubicAbierto = null;   // id del cliente expandido (para no cerrarlo al refrescar)
-
-    function ubicEsc(s) {
-        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-
-    function ubicHace(iso) {
-        if (!iso) return '–';
-        const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-        if (min < 1)  return 'ahora mismo';
-        if (min < 60) return 'hace ' + min + ' min';
-        const h = Math.floor(min / 60);
-        if (h < 24)   return 'hace ' + h + ' h';
-        return 'hace ' + Math.floor(h / 24) + ' día(s)';
-    }
-
-    async function loadUbicaciones(silencioso) {
-        const box = document.getElementById('ubic-lista');
-        try {
-            const res = await fetch('/api/ubicaciones');
-            if (!res.ok) throw new Error('http ' + res.status);
-            const lista = await res.json();
-            if (!lista.length) {
-                box.innerHTML = '<div style="padding:16px;color:var(--gray-400);font-size:13px;line-height:1.5">Aún ningún cliente ha compartido su ubicación. Aparecerán aquí cuando abran su link de préstamo y acepten el permiso.</div>';
-                return;
-            }
-            // Agrupar por letra (A-Z). Los que empiezan con número o símbolo van en "#"
-            const grupos = {};
-            lista.forEach(c => {
-                const n = (c.borrower || '').trim();
-                let L = n ? n.charAt(0).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : '#';
-                if (!/^[A-ZÑ]$/.test(L)) L = '#';
-                (grupos[L] = grupos[L] || []).push(c);
-            });
-            const letras = Object.keys(grupos).sort((a, b) => a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b, 'es'));
-            box.innerHTML = letras.map(L => `
-                <div class="ubic-letra">${L}</div>
-                ${grupos[L].map(c => ubicItemHtml(c)).join('')}
-            `).join('');
-        } catch (e) {
-            if (!silencioso) box.innerHTML = '<div style="padding:16px;color:var(--red,#dc2626);font-size:13px">No se pudo cargar. Revisa tu conexión.</div>';
-        }
-    }
-
-    function ubicItemHtml(c) {
-        const nombre = ubicEsc(c.borrower || 'Sin nombre');
-        const abierto = ubicAbierto === c.id;
-        const reciente = c.capturedAt && (Date.now() - new Date(c.capturedAt).getTime()) < 10 * 60000;
-        const lat = Number(c.lat), lng = Number(c.lng);
-        const d = 0.004;
-        const bbox = [lng - d, lat - d, lng + d, lat + d].join('%2C');
-        const mapa = abierto
-            ? `<iframe class="ubic-map" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat}%2C${lng}"></iframe>`
-            : '';
-        return `
-        <div class="ubic-item ${abierto ? 'open' : ''}" id="ubic-${ubicEsc(c.id)}">
-            <div class="ubic-head" onclick="toggleUbic('${ubicEsc(c.id)}')">
-                <div class="ubic-avatar">${nombre.charAt(0).toUpperCase()}</div>
-                <div>
-                    <div class="ubic-name">${nombre}</div>
-                    <div class="ubic-sub">${reciente ? 'Activa' : 'Última ubicación'} · ${ubicHace(c.capturedAt)}</div>
-                </div>
-                <span class="ubic-dot ${reciente ? 'live' : 'old'}"></span>
-            </div>
-            <div class="ubic-body">
-                ${mapa}
-                <div class="ubic-acts">
-                    <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener">📍 Abrir en Maps</a>
-                    <a class="sec" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener">🧭 Cómo llegar</a>
-                </div>
-                <div class="ubic-meta">
-                    📞 ${ubicEsc(c.phone)}<br>
-                    Precisión aprox.: ${c.accuracy ? Math.round(c.accuracy) + ' m' : '–'}<br>
-                    Tomada: ${c.capturedAt ? new Date(c.capturedAt).toLocaleString('es-CO') : '–'}
-                </div>
-            </div>
-        </div>`;
-    }
-
-    function toggleUbic(id) {
-        ubicAbierto = (ubicAbierto === id) ? null : id;
-        loadUbicaciones(true);
     }
 
     function goBack() {
@@ -3951,7 +3822,7 @@ function volverARutas() {
         const dot = document.getElementById('menu-premium-dot');
         if (dot) dot.style.display = premiumLocked ? 'block' : 'none';
 
-        ['menu-inicio','menu-prestamos','menu-configuracion','menu-rutas','menu-ubicaciones','nav-inicio','nav-prestamos']
+        ['menu-inicio','menu-prestamos','menu-configuracion','menu-rutas','nav-inicio','nav-prestamos']
             .forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
