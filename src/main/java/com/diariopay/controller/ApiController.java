@@ -112,30 +112,54 @@ class PaymentController {
     }
 
 
-    // Reparación única (idempotente): pagos de préstamos "metodo" guardados antes
-    // como una sola cuota "normal" se convierten en interés + capital.
-    @jakarta.annotation.PostConstruct
-    void repararCuotasMetodoExistentes() {
+    // Reparación (idempotente): pagos de préstamos "metodo" guardados como una sola
+    // cuota "normal" se convierten en interés + capital. Cada préstamo se repara por
+    // separado: si uno falla, los demás siguen.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void repararAlArrancar() {
         try {
-            for (Loan loan : loanRepo.findAll()) {
+            int n = repararPrestamos(loanRepo.findAll());
+            System.out.println("[PrestaApp] Reparación de cuotas método: " + n + " pagos reparados");
+        } catch (Exception e) {
+            System.err.println("[PrestaApp] Reparación de cuotas método falló: " + e);
+        }
+    }
+
+    // Disparo manual: repara los préstamos del usuario con sesión iniciada.
+    @PostMapping("/reparar-metodo")
+    public ResponseEntity<?> repararManual(HttpSession session) {
+        String uid = (String) session.getAttribute("userId");
+        if (uid == null) return ResponseEntity.status(401).body("Unauthorized");
+        List<Loan> propios = new ArrayList<>();
+        for (Loan l : loanRepo.findAll()) if (uid.equals(l.getUserId())) propios.add(l);
+        return ResponseEntity.ok(Map.of("reparados", repararPrestamos(propios)));
+    }
+
+    private int repararPrestamos(List<Loan> loans) {
+        int total = 0;
+        for (Loan loan : loans) {
+            try {
                 if (!"metodo".equals(loan.getLoanType())) continue;
                 List<Payment> todos = new ArrayList<>(paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId()));
                 todos.sort(Comparator.comparing(Payment::getDate, Comparator.nullsFirst(Comparator.naturalOrder())));
-                List<Payment> aReparar = todos.stream().filter(x -> esCuotaMetodoSinDividir(loan, x)).toList();
+                List<Payment> aReparar = new ArrayList<>();
+                for (Payment x : todos) if (esCuotaMetodoSinDividir(loan, x)) aReparar.add(x);
                 if (aReparar.isEmpty()) continue;
                 List<Payment> acumulado = new ArrayList<>(todos);
                 acumulado.removeAll(aReparar);
                 for (Payment orig : aReparar) {
                     List<Payment> partes = dividirCuotaMetodo(loan, orig, acumulado);
-                    paymentRepo.delete(orig);
                     for (Payment parte : partes) { paymentRepo.save(parte); acumulado.add(parte); }
+                    paymentRepo.delete(orig);
+                    total++;
                 }
                 String nuevo = loanStatusService.calcularEstadoActual(loan, paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId()));
                 if (!nuevo.equals(loan.getStatus())) { loan.setStatus(nuevo); loanRepo.save(loan); }
+            } catch (Exception e) {
+                System.err.println("[PrestaApp] No se pudo reparar el préstamo " + loan.getId() + ": " + e);
             }
-        } catch (Exception e) {
-            System.err.println("Reparación de cuotas método omitida: " + e.getMessage());
         }
+        return total;
     }
 
     // ─── Método: dividir una cuota "normal" en interés + capital ──────────────
@@ -154,7 +178,8 @@ class PaymentController {
         double P = loan.getAmount();
 
         long positivos = previos.stream()
-                .filter(x -> "capital".equals(x.getPaymentType()) && x.getAmount() > 0).count();
+                .filter(x -> ("capital".equals(x.getPaymentType()) || "normal".equals(x.getPaymentType()))
+                        && x.getAmount() > 0).count();
         long devoluciones = previos.stream().filter(x -> x.getAmount() < 0).count();
         int cobrosPagados = (int) Math.max(positivos - devoluciones, 0);
         int mesesCompletados = cobrosPagados / cobrosPorMes;
