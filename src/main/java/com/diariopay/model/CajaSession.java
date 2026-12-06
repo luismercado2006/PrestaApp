@@ -35,6 +35,12 @@ public class CajaSession {
     // null mientras no se haya registrado ningún conteo.
     private Double efectivoFisico;
 
+    // "Capital prestado activo" (capital + interés pendiente de los préstamos
+    // activos) FIJADO al abrir la caja. No cambia mientras la caja está abierta
+    // ni después de cerrarla; sirve para comparar cuánto bajó entre cajas.
+    // null solo en cajas viejas, cerradas antes de existir este campo.
+    private Double capitalActivoInicial;
+
     private List<GastoExtra> gastosExtra = new ArrayList<>();
 
     @Data
