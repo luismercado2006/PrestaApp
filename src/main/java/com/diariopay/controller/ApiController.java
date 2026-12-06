@@ -319,6 +319,72 @@ class StatsController {
         resp.put("chart",                chart);
         resp.put("saldoTotalConInteres", saldoTotalConInteres);
         resp.put("interesMesActual",     interesMesActual);
+
+        // ─── Total cobrado del MES en curso (se "renueva" solo al cambiar de mes).
+        // Incluye todos los pagos del usuario (también los archivados por renovación
+        // de crédito, porque esa plata sí se cobró) y descuenta las devoluciones.
+        java.time.YearMonth mesActual = java.time.YearMonth.now(ZONA);
+        double cobradoMes = 0;
+        long   pagosMes   = 0;
+        for (Payment p : paymentRepo.findByUserId(uid)) {
+            if (p.getDate() == null) continue;
+            if (java.time.YearMonth.from(p.getDate()).equals(mesActual)) {
+                cobradoMes += p.getAmount();
+                if (p.getAmount() > 0) pagosMes++;
+            }
+        }
+        resp.put("collectedMonth",       cobradoMes);
+        resp.put("collectedMonthCount",  pagosMes);
+        resp.put("collectedMonthYear",   mesActual.getYear());
+        resp.put("collectedMonthNumber", mesActual.getMonthValue());
+        resp.put("collectedMonthLabel",  MESES[mesActual.getMonthValue() - 1] + " " + mesActual.getYear());
+        return ResponseEntity.ok(resp);
+    }
+
+    private static final java.time.ZoneId ZONA = java.time.ZoneId.of("America/Bogota");
+    private static final String[] MESES = {"enero", "febrero", "marzo", "abril", "mayo", "junio",
+            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"};
+
+    /**
+     * Historial de lo cobrado mes a mes (más reciente primero), con el año de cada
+     * mes. Incluye los meses sin cobros (en 0) desde el primer pago hasta hoy.
+     */
+    @GetMapping("/historial-cobrado")
+    public ResponseEntity<?> historialCobrado(HttpSession session) {
+        String uid = (String) session.getAttribute("userId");
+        if (uid == null) return ResponseEntity.status(401).body("Unauthorized");
+
+        TreeMap<java.time.YearMonth, double[]> porMes = new TreeMap<>();
+        for (Payment p : paymentRepo.findByUserId(uid)) {
+            if (p.getDate() == null) continue;
+            double[] acc = porMes.computeIfAbsent(java.time.YearMonth.from(p.getDate()), k -> new double[2]);
+            acc[0] += p.getAmount();
+            if (p.getAmount() > 0) acc[1]++;
+        }
+
+        java.time.YearMonth actual = java.time.YearMonth.now(ZONA);
+        if (porMes.isEmpty()) porMes.put(actual, new double[2]);
+        java.time.YearMonth desde = porMes.firstKey();
+        java.time.YearMonth hasta = porMes.lastKey().isAfter(actual) ? porMes.lastKey() : actual;
+
+        List<Map<String, Object>> meses = new ArrayList<>();
+        double granTotal = 0;
+        for (java.time.YearMonth ym = hasta; !ym.isBefore(desde); ym = ym.minusMonths(1)) {
+            double[] acc = porMes.getOrDefault(ym, new double[2]);
+            granTotal += acc[0];
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("year",    ym.getYear());
+            m.put("month",   ym.getMonthValue());
+            m.put("label",   MESES[ym.getMonthValue() - 1] + " " + ym.getYear());
+            m.put("total",   acc[0]);
+            m.put("count",   (long) acc[1]);
+            m.put("current", ym.equals(actual));
+            meses.add(m);
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("months",     meses);
+        resp.put("grandTotal", granTotal);
         return ResponseEntity.ok(resp);
     }
 
