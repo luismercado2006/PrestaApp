@@ -81,6 +81,7 @@ public class CajaSessionController {
         s.setMontoInicial(toDouble(body.get("montoInicial")));
         s.setEstado("abierta");
         s.setIniciadaEn(LocalDateTime.now());
+        s.setCapitalActivoInicial(capitalActivoAhora(uid)); // queda fijo para siempre
         cajaRepo.save(s);
 
         return ResponseEntity.ok(construirRespuesta(s, uid));
@@ -229,7 +230,10 @@ public class CajaSessionController {
      * del ciclo actual — no solo el capital.
      */
     private double saldoPendiente(Loan loan) {
-        List<Payment> pagos = paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId());
+        return saldoPendiente(loan, paymentRepo.findByLoanIdAndArchivadoFalse(loan.getId()));
+    }
+
+    private double saldoPendiente(Loan loan, List<Payment> pagos) {
         double paidTotal = pagos.stream().mapToDouble(Payment::getAmount).sum();
         String tipo = loan.getLoanType() != null ? loan.getLoanType() : "normal";
 
@@ -263,6 +267,41 @@ public class CajaSessionController {
         }
     }
 
+    /** Capital + interés pendiente de los préstamos activos/en mora, en este instante. */
+    private double capitalActivoAhora(String uid) {
+        return loanRepo.findByUserId(uid).stream()
+                .filter(l -> "active".equals(l.getStatus()) || "overdue".equals(l.getStatus()))
+                .mapToDouble(this::saldoPendiente)
+                .sum();
+    }
+
+    /**
+     * Reconstruye el capital pendiente que había en un momento pasado (solo se usa
+     * para una caja que ya estaba abierta cuando se agregó este campo): préstamos
+     * registrados antes de ese momento y pagos hechos antes de ese momento.
+     * Es aproximado si algún préstamo se renovó después.
+     */
+    private double capitalActivoEn(String uid, LocalDateTime momento) {
+        double total = 0;
+        for (Loan l : loanRepo.findByUserId(uid)) {
+            LocalDateTime ref = l.getFechaRegistro() != null ? l.getFechaRegistro() : l.getCreatedAt();
+            if (ref == null || !ref.isBefore(momento)) continue;
+            List<Payment> antes = paymentRepo.findByLoanIdAndArchivadoFalse(l.getId()).stream()
+                    .filter(p -> p.getDate() != null && p.getDate().isBefore(momento))
+                    .toList();
+            total += saldoPendiente(l, antes);
+        }
+        return total;
+    }
+
+    /** Si una caja ABIERTA aún no tiene el capital fijado (era anterior a este cambio), se fija una sola vez. */
+    private void asegurarCapitalInicial(CajaSession s, String uid) {
+        if (s.getCapitalActivoInicial() == null && "abierta".equals(s.getEstado())) {
+            s.setCapitalActivoInicial(capitalActivoEn(uid, s.getIniciadaEn()));
+            cajaRepo.save(s);
+        }
+    }
+
     private CajaSession buscarAbierta(String id, String uid) {
         Optional<CajaSession> opt = cajaRepo.findById(id);
         if (opt.isEmpty() || !opt.get().getUserId().equals(uid)) return null;
@@ -273,6 +312,7 @@ public class CajaSessionController {
 
     /** Calcula en vivo cuánto queda en caja a partir de los pagos y préstamos del período. */
     private Map<String, Object> construirRespuesta(CajaSession s, String uid) {
+        asegurarCapitalInicial(s, uid);
         LocalDateTime desde = s.getIniciadaEn();
         LocalDateTime hasta = "cerrada".equals(s.getEstado()) && s.getFinalizadaEn() != null
                 ? s.getFinalizadaEn() : LocalDateTime.now();
@@ -281,7 +321,6 @@ public class CajaSessionController {
                 .mapToDouble(Payment::getAmount).sum();
 
         double prestamosOtorgados = 0;
-        double capitalActivoConInteres = 0;
         // El descuento de préstamos otorgados aplica SIEMPRE, sin importar el
         // modo de la caja ("Con préstamos" o "Caja simple"): si se prestó
         // plata mientras la caja estaba abierta, esa plata salió físicamente
@@ -315,13 +354,6 @@ public class CajaSessionController {
                                 && !referencia.isAfter(hasta);
                     })
                     .mapToDouble(Loan::getAmount).sum();
-
-            // "Capital prestado activo" (para mostrar): capital + interés que
-            // el cliente todavía debe por cada préstamo activo/en mora, restando
-            // lo ya abonado. Se reduce cada vez que se registra un pago.
-            capitalActivoConInteres = prestamosActivos.stream()
-                    .mapToDouble(this::saldoPendiente)
-                    .sum();
         }
 
         double gastosExtra = s.getGastosExtra().stream()
@@ -345,7 +377,9 @@ public class CajaSessionController {
         m.put("finalizadaEn",       s.getFinalizadaEn());
         m.put("pagosRecibidos",     pagos);
         m.put("prestamosOtorgados", prestamosOtorgados);
-        m.put("capitalActivoConInteres", capitalActivoConInteres);
+        // Valor FIJO de cuando se abrió la caja (null = caja vieja sin dato).
+        m.put("capitalActivoConInteres", s.getCapitalActivoInicial());
+        m.put("capitalActivoInicial",    s.getCapitalActivoInicial());
         m.put("gastosExtra",        s.getGastosExtra());
         m.put("gastosExtraTotal",   gastosExtra);
         m.put("montoActual",        montoActual);
